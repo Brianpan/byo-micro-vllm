@@ -41,16 +41,30 @@ class AttentionMetadata:
 
 def map_cache_slots(positions: torch.Tensor, block_table: torch.Tensor, block_size: int) -> torch.Tensor:
     """[Step 8] Logical positions [N] + one request's block table -> flat slot ids [N]."""
-    raise NotImplementedError("Step 8: implement map_cache_slots")
-
+    block_ids = block_table[positions // block_size]
+    return block_ids * block_size + (positions & (block_size - 1))
 
 def write_kv_cache(key: torch.Tensor, value: torch.Tensor, layer_kv_cache: torch.Tensor, slot_mapping: torch.Tensor) -> None:
     """[Step 8] Scatter key/value [T, H, D] into their slots, in place."""
-    raise NotImplementedError("Step 8: implement write_kv_cache")
+    block_size = layer_kv_cache.size(2)
+    block_ids = slot_mapping // block_size
+    block_offset = slot_mapping & (block_size - 1)
+    # we need to make sure dtype and device match
+    key = key.to(dtype=layer_kv_cache.dtype, device=layer_kv_cache.device)
+    value = value.to(dtype=layer_kv_cache.dtype, device=layer_kv_cache.device)
 
+    layer_kv_cache[0, block_ids, block_offset] = key.view_as(layer_kv_cache[0, block_ids, block_offset])
+    layer_kv_cache[1, block_ids, block_offset] = value.view_as(layer_kv_cache[1, block_ids, block_offset])
 
 def gather_kv_cache(
     layer_kv_cache: torch.Tensor, block_table: torch.Tensor, context_len: int, block_size: int
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """[Step 8] Read positions [0, context_len) of one request -> (K, V) each [context_len, H, D]."""
-    raise NotImplementedError("Step 8: implement gather_kv_cache")
+    positions = torch.arange(context_len, device=block_table.device)
+    slot_mapping = map_cache_slots(positions, block_table, block_size)
+    block_ids = slot_mapping // block_size
+    block_offset = slot_mapping & (block_size - 1)
+
+    key = layer_kv_cache[0, block_ids, block_offset]
+    value = layer_kv_cache[1, block_ids, block_offset]
+    return key, value
