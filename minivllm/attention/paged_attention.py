@@ -28,4 +28,30 @@ def paged_attention(
        request's queries occupy positions [context_len - q_len, context_len),
     4. softmax(QK^T / sqrt(D)) V in float32, cast back to query dtype.
     """
-    raise NotImplementedError("Step 9: implement paged_attention")
+    # Step 1: write the new K/V into the cache
+    write_kv_cache(key, value, layer_kv_cache, metadata.slot_mapping)
+
+    req_count = metadata.num_requests
+    outputs = []
+    for b in range(req_count):
+        context_len = metadata.context_lens[b]
+        k, v = gather_kv_cache(layer_kv_cache, metadata.block_tables[b], context_len, metadata.block_size)
+        q_len = metadata.query_start_loc[b+1] - metadata.query_start_loc[b]
+        q = query[metadata.query_start_loc[b]:metadata.query_start_loc[b+1]]
+        q_type = q.dtype
+        # do transpose
+        q, k, v = q.transpose(0, 1).to(torch.float32), k.transpose(0, 1).to(torch.float32), v.transpose(0, 1).to(torch.float32)
+        # causal mask
+        attn_scores = torch.matmul(q, k.transpose(-2, -1)) / math.sqrt(q.size(-1))
+        # lower-triangular mask for causal attention
+        ones = torch.ones(q_len, context_len - q_len, device=q.device)
+        tri = torch.ones(q_len, q_len, device=q.device).tril()
+        causal_mask = torch.cat([ones, tri], dim=-1)
+
+        attn_scores = attn_scores.masked_fill(causal_mask.logical_not(), float('-inf'))
+        attn_probs = torch.softmax(attn_scores, dim=-1)
+        out = torch.matmul(attn_probs, v)
+        out = out.to(q_type)
+        outputs.append(out.transpose(0, 1))
+
+    return torch.cat(outputs, dim=0)
