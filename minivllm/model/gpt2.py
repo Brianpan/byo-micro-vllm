@@ -103,7 +103,7 @@ class GPT2Attention(nn.Module):
 
     def _paged(self, q, k, v, kv_cache: torch.Tensor, metadata: AttentionMetadata) -> torch.Tensor:
         """[Step 10] Hand the new tokens' q/k/v to paged_attention (Step 9)."""
-        raise NotImplementedError("Step 10: implement _paged")
+        return paged_attention(q, k, v, kv_cache, metadata)
 
 # [64]  ──c_fc──►  [256]  ──gelu──►  [256]  ──c_proj──►  [64]
 #        expand 4×        on/off switch       compress back
