@@ -25,8 +25,8 @@ class SamplingParams:
         """
         if self.max_tokens <= 0:
             raise ValueError("max_tokens must be greater than 0")
-        if self.temperature < 0 or self.temperature > 1.0 or math.isnan(self.temperature):
-            raise ValueError("temperature must be between 0 and 1")
+        if self.temperature < 0  or math.isnan(self.temperature):
+            raise ValueError("temperature must be non-negative")
         if self.top_k is not None and self.top_k <= 0:
             raise ValueError("top_k must be greater than 0")
         if self.top_p is not None and (self.top_p <= 0 or self.top_p > 1):
